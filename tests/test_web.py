@@ -120,6 +120,14 @@ def test_triage_rejects_unexpected_request_fields():
     assert response.status_code == 422
 
 
+def test_triage_request_schema_remains_in_openapi():
+    schema = client.get("/openapi.json").json()["paths"]["/api/triage"]["post"]
+    request_schema = schema["requestBody"]["content"]["application/json"]["schema"]
+    assert request_schema["properties"]["report"]["maxLength"] == 20_000
+    assert request_schema["properties"]["mode"]["enum"] == ["demo", "groq"]
+    assert request_schema["additionalProperties"] is False
+
+
 def test_auth_defaults_to_required_if_environment_is_missing(monkeypatch):
     monkeypatch.delenv("REQUIRE_AUTH", raising=False)
     monkeypatch.delenv("APP_ACCESS_PASSWORD", raising=False)

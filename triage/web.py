@@ -216,7 +216,18 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @app.post("/api/triage", response_model=TriageResponse)
+    @app.post(
+        "/api/triage",
+        response_model=TriageResponse,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": TriageRequest.model_json_schema()},
+                },
+            },
+        },
+    )
     async def triage(request: Request) -> dict[str, object]:
         payload = await _parse_bounded_json(request, TriageRequest)
         api_key = os.getenv("GROQ_API_KEY", "").strip()
