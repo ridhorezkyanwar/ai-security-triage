@@ -99,6 +99,27 @@ def test_too_short_report_is_rejected():
     assert response.status_code == 422
 
 
+def test_triage_rejects_oversized_raw_request_body(monkeypatch):
+    monkeypatch.setenv("REQUIRE_AUTH", "false")
+    body = b'{"mode":"demo","report":"' + b"a" * (84 * 1024) + b'"}'
+    response = client.post(
+        "/api/triage",
+        content=body,
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"] == "Request body is too large."
+
+
+def test_triage_rejects_unexpected_request_fields():
+    response = client.post("/api/triage", json={
+        "mode": "demo",
+        "report": "Synthetic report text that is long enough for request validation.",
+        "api_key": "must-not-be-accepted",
+    })
+    assert response.status_code == 422
+
+
 def test_auth_defaults_to_required_if_environment_is_missing(monkeypatch):
     monkeypatch.delenv("REQUIRE_AUTH", raising=False)
     monkeypatch.delenv("APP_ACCESS_PASSWORD", raising=False)

@@ -135,7 +135,7 @@ After adding or changing environment variables, trigger a redeploy so the runnin
 - Public demo: https://ai-security-triage.vercel.app/demo
 - It accepts report text only and runs the deterministic rules-based demo path. It does not call Groq or any other external AI provider, and it does not need `GROQ_API_KEY`.
 - The page and `/api/demo` endpoint are intentionally public. The normal `/` UI, `/api/models`, and `/api/triage` remain behind the app's HTTP Basic authentication.
-- The public API rejects extra fields such as a client-supplied `mode`, caps request bodies at 84 KiB, and validates report length. These are basic abuse controls, not a replacement for a persistent, distributed rate limiter.
+- Both `/api/demo` and `/api/triage` enforce an 84 KiB raw HTTP request-body limit while streaming the body, before JSON parsing. Both endpoints also validate report length; `/api/demo` rejects client-supplied execution-mode fields, and `/api/triage` rejects unexpected fields. These are basic abuse controls, not a replacement for a persistent, distributed rate limiter.
 - Report text is still sent to this app's hosted server for processing. Use synthetic or redacted text only; never submit credentials, personal data, private source code, or confidential program details.
 
 ## 11. Security limitations

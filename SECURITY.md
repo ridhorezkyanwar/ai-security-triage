@@ -14,3 +14,8 @@ This project is a triage aid for reports from systems you own or are authorized 
 ## Reporting a vulnerability in this project
 
 Please avoid posting secrets or live target information in a public issue. Report reproducible security concerns privately to the maintainer first.
+
+
+## Request-size limits
+
+Both JSON analysis endpoints enforce an 84 KiB raw request-body limit while streaming the body, before parsing JSON. The schema then applies a 20,000-character report limit. This reduces oversized-body memory exposure but does not replace a persistent rate limiter, reverse-proxy limits, or per-user quotas.

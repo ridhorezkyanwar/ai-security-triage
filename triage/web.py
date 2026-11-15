@@ -6,7 +6,7 @@ import base64
 import hmac
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -27,6 +27,7 @@ STATIC_DIR = PROJECT_ROOT / "static"
 
 
 class TriageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     report: str = Field(min_length=20, max_length=20_000)
     mode: Literal["demo", "groq"] = "demo"
 
@@ -38,7 +39,36 @@ class PublicDemoRequest(BaseModel):
     report: str = Field(min_length=20, max_length=20_000)
 
 
-PUBLIC_DEMO_MAX_REQUEST_BYTES = 84 * 1024
+MAX_TRIAGE_REQUEST_BYTES = 84 * 1024
+PayloadModel = TypeVar("PayloadModel", bound=BaseModel)
+
+
+async def _parse_bounded_json(request: Request, model: type[PayloadModel]) -> PayloadModel:
+    """Parse JSON only after enforcing a byte limit on the raw HTTP body."""
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            request_bytes = int(content_length)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.") from None
+        if request_bytes < 0:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.")
+        if request_bytes > MAX_TRIAGE_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail="Request body is too large.")
+
+    raw_body = bytearray()
+    async for chunk in request.stream():
+        if len(raw_body) + len(chunk) > MAX_TRIAGE_REQUEST_BYTES:
+            raise HTTPException(status_code=413, detail="Request body is too large.")
+        raw_body.extend(chunk)
+
+    try:
+        return model.model_validate_json(bytes(raw_body))
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=exc.errors(include_url=False),
+        ) from exc
 
 
 class TriageResponse(BaseModel):
@@ -172,30 +202,7 @@ def create_app() -> FastAPI:
     @app.post("/api/demo", response_model=TriageResponse)
     async def public_demo_api(request: Request) -> dict[str, object]:
         """Public demo API: bounded input and an enforced rules-only execution path."""
-        content_length = request.headers.get("content-length")
-        if content_length is not None:
-            try:
-                request_bytes = int(content_length)
-            except ValueError:
-                raise HTTPException(status_code=400, detail="Invalid Content-Length.") from None
-            if request_bytes < 0:
-                raise HTTPException(status_code=400, detail="Invalid Content-Length.")
-            if request_bytes > PUBLIC_DEMO_MAX_REQUEST_BYTES:
-                raise HTTPException(status_code=413, detail="Demo request is too large.")
-
-        raw_body = bytearray()
-        async for chunk in request.stream():
-            if len(raw_body) + len(chunk) > PUBLIC_DEMO_MAX_REQUEST_BYTES:
-                raise HTTPException(status_code=413, detail="Demo request is too large.")
-            raw_body.extend(chunk)
-
-        try:
-            payload = PublicDemoRequest.model_validate_json(bytes(raw_body))
-        except ValidationError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=exc.errors(include_url=False),
-            ) from exc
+        payload = await _parse_bounded_json(request, PublicDemoRequest)
 
         # Do not read GROQ_API_KEY, the model name, or any client-supplied mode.
         # This endpoint always uses deterministic rule-based demo classification.
@@ -210,13 +217,14 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/triage", response_model=TriageResponse)
-    async def triage(request: TriageRequest) -> dict[str, object]:
+    async def triage(request: Request) -> dict[str, object]:
+        payload = await _parse_bounded_json(request, TriageRequest)
         api_key = os.getenv("GROQ_API_KEY", "").strip()
         model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
         try:
             return run_triage(
-                request.report,
-                mode=request.mode,
+                payload.report,
+                mode=payload.mode,
                 api_key=api_key,
                 model=model,
                 review_confidence_threshold=_read_threshold("REVIEW_CONFIDENCE_THRESHOLD", 0.72),
