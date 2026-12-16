@@ -147,6 +147,8 @@ class GroqClient:
             data = response.json()
             message = data["choices"][0]["message"]["content"]
             result = json.loads(message)
+            if not isinstance(result, dict) or set(result) != set(schema["properties"]):
+                raise ValueError("Response keys did not match the expected schema")
             category = result["category"]
             evidence_quality = result["evidence_quality"]
             category_reasoning = result["category_reasoning"]

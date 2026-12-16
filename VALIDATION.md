@@ -31,3 +31,12 @@ The test suite uses mocked HTTP responses to verify request shape, output valida
 - Human review remains required.
 - Cloud inference sends report content to Groq; use synthetic or sanitized reports only.
 - Availability, terms, limits, and model identifiers can change. Check official Groq docs before production use.
+
+
+## Security hardening added
+
+- Request audit events now include a generated request ID, method, route, status and duration. They intentionally exclude request bodies, authorization headers, query strings and client IP addresses.
+- The Groq response parser rejects extra model-controlled fields instead of silently accepting them.
+- The existing prompt-injection regression test now verifies that report text stays in the user message as an explicitly untrusted JSON value, not in the system message. This tests prompt construction; it does not prove that prompt injection is impossible.
+- GitHub Actions now pins third-party actions to full commit SHAs, runs compile checks, unit tests and the Python dependency audit, and scans repository history for hard-coded secrets with Gitleaks.
+- A pull-request template adds a repeatable security-review checklist. Requiring an approving review and the CI status check still needs to be enabled in repository branch rules; the connected GitHub integration can read rules but cannot modify them here.

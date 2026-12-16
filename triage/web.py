@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from starlette.requests import Request
 
+from triage.audit import audit_http_request
 from triage.groq_client import DEFAULT_GROQ_MODEL, GroqAPIError, GroqClient
 from triage.service import ConfigurationError, run_triage
 
@@ -147,6 +148,11 @@ def create_app() -> FastAPI:
                 headers={"WWW-Authenticate": 'Basic realm="AI Security Triage", charset="UTF-8"'},
             )
         return await call_next(request)
+
+    # Registered after the auth middleware so audit records include denied requests too.
+    @app.middleware("http")
+    async def audit_requests(request: Request, call_next):
+        return await audit_http_request(request, call_next)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def home(request: Request) -> HTMLResponse:
