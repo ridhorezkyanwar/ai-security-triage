@@ -210,3 +210,33 @@ def test_public_demo_rejects_oversized_content_length(monkeypatch):
         headers={"content-type": "application/json"},
     )
     assert response.status_code == 413
+
+
+
+def test_audit_log_is_structured_and_excludes_report_and_credentials(monkeypatch, caplog):
+    import json
+    import logging
+
+    report_marker = "PRIVATE-REPORT-MARKER: synthetic report for audit-log redaction testing."
+    api_key = "test-secret-that-must-never-appear-in-audit-logs"
+    monkeypatch.setenv("GROQ_API_KEY", api_key)
+    caplog.set_level(logging.INFO, logger="triage.audit")
+
+    response = client.post("/api/triage", json={
+        "mode": "demo",
+        "report": report_marker,
+    })
+
+    assert response.status_code == 200
+    assert response.headers.get("X-Request-ID")
+    records = [record.getMessage() for record in caplog.records if record.name == "triage.audit"]
+    assert records
+    event = json.loads(records[-1])
+    assert event["event"] == "http_request"
+    assert event["request_id"] == response.headers["X-Request-ID"]
+    assert event["method"] == "POST"
+    assert event["path"] == "/api/triage"
+    assert event["status_code"] == 200
+    assert isinstance(event["duration_ms"], (int, float))
+    assert report_marker not in records[-1]
+    assert api_key not in records[-1]
